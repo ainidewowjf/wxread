@@ -4,6 +4,9 @@ import time
 import random
 import logging
 import hashlib
+import os
+import shlex
+import atexit
 import requests
 import urllib.parse
 from push import push
@@ -17,6 +20,31 @@ READ_URL = "https://weread.qq.com/web/book/read"
 RENEW_URL = "https://weread.qq.com/web/login/renewal"
 FIX_SYNCKEY_URL = "https://weread.qq.com/web/book/chapterInfos"
 COOKIE_DATA_VARIANTS = [{"rq": "%2Fweb%2Fbook%2Fread", "ql": False},{"rq": "%2Fweb%2Fbook%2Fread", "ql": True},{"rq": "%2Fweb%2Fbook%2Fread"},]
+STATE_FILE = os.getenv("WXREAD_UPDATED_CURL_FILE", "updated_curl.txt")
+session = requests.Session()
+session.headers.update(headers)
+for _k, _v in cookies.items():
+    session.cookies.set(_k, _v, domain="weread.qq.com", path="/")
+_cookies_dirty = False
+
+def save_updated_curl():
+    """把刷新后的全部 cookie 重组为 curl 命令写入文件，供 workflow 写回 Secret。"""
+    if not _cookies_dirty:
+        return
+    cookie_str = "; ".join(f"{c.name}={c.value}" for c in session.cookies)
+    if "wr_skey=" not in cookie_str:
+        return
+    parts = ["curl", shlex.quote(READ_URL)]
+    for k, v in headers.items():
+        if k.lower() == "cookie":
+            continue
+        parts += ["-H", shlex.quote(f"{k}: {v}")]
+    parts += ["-H", shlex.quote(f"cookie: {cookie_str}")]
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        f.write(" ".join(parts))
+    logging.info("已保存刷新后的 cookie，等待写回 Secret。")
+
+atexit.register(save_updated_curl)
 REQUEST_TIMEOUT = (10, 30)
 SYNCKEY_REPAIR_LIMIT = 3
 SYNCKEY_REPAIR_DELAY = 5
@@ -46,17 +74,19 @@ def get_wr_skey():
     """刷新cookie密钥"""
     for cookie_data in COOKIE_DATA_VARIANTS:
         try:
-            response = requests.post(
+            response = session.post(
                 RENEW_URL,
-                headers=headers,
-                cookies=cookies,
                 data=json.dumps(cookie_data, separators=(',', ':')),
                 timeout=REQUEST_TIMEOUT,
             )
             
-            if 'wr_skey' in response.cookies:
-                return response.cookies['wr_skey'][:8]
-            else:
+            new_skey = response.cookies.get('wr_skey')
+            if new_skey:
+                global _cookies_dirty
+                _cookies_dirty = True
+                save_updated_curl()
+                return new_skey
+        else:
                 continue
         except requests.RequestException as exc:
             logging.warning(f"refresh_cookie 请求失败，payload={cookie_data}，原因：{exc}")
@@ -66,10 +96,8 @@ def get_wr_skey():
     return None
 
 def fix_no_synckey():
-    response = requests.post(
+    response = session.post(
         FIX_SYNCKEY_URL,
-        headers=headers,
-        cookies=cookies,
         data=json.dumps({"bookIds":["3300060341"]}, separators=(',', ':')),
         timeout=REQUEST_TIMEOUT,
     )
@@ -81,7 +109,6 @@ def refresh_cookie(strict=True):
     logging.info("刷新 cookie")
     new_skey = get_wr_skey()
     if new_skey:
-        cookies['wr_skey'] = new_skey
         logging.info(f"密钥刷新成功，新密钥：{new_skey[:2]}***")
         logging.info("重新本次阅读。")
         return True
@@ -117,10 +144,8 @@ while index <= READ_NUM:
     refresh_print(f"阅读进度: 第 {index}/{READ_NUM} 次，已完成 {(index - 1) * 0.5:.1f} 分钟")
     logging.debug("data: %s", data)
     try:
-        response = requests.post(
+        response = session.post(
             READ_URL,
-            headers=headers,
-            cookies=cookies,
             data=json.dumps(data, separators=(',', ':')),
             timeout=REQUEST_TIMEOUT,
         )
