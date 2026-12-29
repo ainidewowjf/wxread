@@ -86,7 +86,7 @@ def get_wr_skey():
                 _cookies_dirty = True
                 save_updated_curl()
                 return new_skey
-        else:
+            else:
                 continue
         except requests.RequestException as exc:
             logging.warning(f"refresh_cookie 请求失败，payload={cookie_data}，原因：{exc}")
