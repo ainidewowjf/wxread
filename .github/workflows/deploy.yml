@@ -60,9 +60,7 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.WXREAD_GH_PAT }}
       run: |
-        # Secret 放在 AutoRead 环境里就带 --env AutoRead；
-        # 如果你的 WXREAD_CURL_BASH 是仓库级 Secret，删掉 --env AutoRead
-        gh secret set WXREAD_CURL_BASH --env AutoRead < updated_curl.txt
+        gh secret set WXREAD_CURL_BASH < updated_curl.txt
         rm -f updated_curl.txt
         echo "WXREAD_CURL_BASH 已更新"
 
