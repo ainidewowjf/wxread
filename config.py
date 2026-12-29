@@ -88,8 +88,8 @@ def convert(curl_command):
         tokens = shlex.split(curl_command)
     except ValueError:
         tokens = curl_command.split()
-    headers_temp, cookie_string = {}, ""
-    i = 0
+        headers_temp, cookie_string = {}, ""
+        i = 0
     while i < len(tokens):
         t = tokens[i]
         if t in ("-H", "--header") and i + 1 < len(tokens):
@@ -98,20 +98,20 @@ def convert(curl_command):
                 headers_temp[name.strip()] = value.strip()
                 i += 2
             elif t in ("-b", "--cookie") and i + 1 < len(tokens):
-            cookie_string = tokens[i + 1]
-            i += 2
-        else:
-            i += 1
-    if not cookie_string:
-        cookie_string = next((v for k, v in headers_temp.items()
+                cookie_string = tokens[i + 1]
+                i += 2
+            else:
+                i += 1
+        if not cookie_string:
+            cookie_string = next((v for k, v in headers_temp.items()
                               if k.lower() == "cookie"), "")
-    cookies = {}
-    for cookie in cookie_string.split(";"):
-        if "=" in cookie:
-            key, value = cookie.split("=", 1)
-            cookies[key.strip()] = value.strip()
-    headers = {k: v for k, v in headers_temp.items() if k.lower() != "cookie"}
-    return headers, cookies
+        cookies = {}
+        for cookie in cookie_string.split(";"):
+            if "=" in cookie:
+                key, value = cookie.split("=", 1)
+                cookies[key.strip()] = value.strip()
+        headers = {k: v for k, v in headers_temp.items() if k.lower() != "cookie"}
+        return headers, cookies
         
 
 headers, cookies = convert(curl_str) if curl_str else (headers, cookies)
