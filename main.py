@@ -11,7 +11,7 @@ import requests
 import urllib.parse
 from push import push
 from log_utils import setup_logging
-from config import data, headers, cookies, READ_NUM, PUSH_METHOD, book, chapter
+from config import data, headers, cookies, READ_NUM, PUSH_METHOD, book, chapter, convert
 
 
 # 加密盐及其它默认值
@@ -26,6 +26,18 @@ session.headers.update(headers)
 for _k, _v in cookies.items():
     session.cookies.set(_k, _v, domain="weread.qq.com", path="/")
 _cookies_dirty = False
+# 长跑前已提前刷新并写回时，updated_curl.txt 里是最新 cookie，优先用它，
+# 避免拿已被轮换掉的旧 wr_rt 再去刷新。
+if os.getenv("WXREAD_REFRESH_ONLY") != "1" and os.path.exists(STATE_FILE):
+    try:
+        with open(STATE_FILE, encoding="utf-8") as _f:
+            _saved = convert(_f.read())[1]
+        for _k, _v in _saved.items():
+            session.cookies.set(_k, _v, domain="weread.qq.com", path="/")
+        _cookies_dirty = True
+    except Exception:
+        pass
+        
 
 def save_updated_curl():
     """把刷新后的全部 cookie 重组为 curl 命令写入文件，供 workflow 写回 Secret。"""
@@ -124,6 +136,15 @@ def refresh_cookie(strict=True):
 
 # renewal 失败不等于当前阅读会话已失效；启动时刷新失败也继续尝试阅读。
 refresh_cookie(strict=False)
+# 只刷新模式：供 workflow 在长跑开始前先刷新并写回 Secret，
+# 也可手动触发做短验证，不用等 5 小时才知道写回成没成。
+if os.getenv("WXREAD_REFRESH_ONLY") == "1":
+    if os.path.exists(STATE_FILE):
+        logging.info("只刷新模式：新 cookie 已保存到 %s，等待写回 Secret。", STATE_FILE)
+    else:
+        logging.warning("只刷新模式：本次未拿到新密钥，没有可写回的 cookie。")
+    raise SystemExit(0)
+    
 index = 1
 lastTime = int(time.time()) - 30
 synckey_repair_attempts = 0
